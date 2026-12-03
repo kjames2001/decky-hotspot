@@ -1,0 +1,11 @@
+{
+  "name": "Deck Hotspot",
+  "author": "kjames2001",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["wifi", "hotspot", "network", "root"],
+    "description": "Wi-Fi hotspot that shares the Deck's own Wi-Fi connection from the same radio, with status and clients.",
+    "image": "https://opengraph.githubassets.com/1/kjames2001/decky-hotspot"
+  }
+}
