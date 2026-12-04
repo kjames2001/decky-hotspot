@@ -7,7 +7,7 @@
 # So the AP interface is kept unmanaged and driven directly:
 #   wpa_supplicant (AP mode, WPA2-PSK) + dnsmasq (DHCP/DNS) + nftables masquerade.
 #
-# Usage: deck-hotspot on|off|status|json      (must run as root)
+# Usage: deck-hotspot on|off|status|json|set-psk <password>      (must run as root)
 set -u
 
 AP=ap0
@@ -33,6 +33,25 @@ ensure_conf() {
   fi
 }
 
+# $1 = frequency. Reusable: first start, and rekeying a running AP (set-psk).
+write_wpa_conf() {
+  umask 077
+  cat > "$RUN/wpa.conf" <<EOF
+ctrl_interface=$RUN/wpa
+ap_scan=2
+network={
+  ssid="$SSID"
+  mode=2
+  frequency=$1
+  key_mgmt=WPA-PSK
+  proto=RSN
+  pairwise=CCMP
+  group=CCMP
+  psk="$PSK"
+}
+EOF
+}
+
 chan_of() { iw dev "$1" info 2>/dev/null | awk '/channel/ {print $2; exit}'; }
 freq_of() { iw dev "$1" info 2>/dev/null | awk '/channel/ {gsub(/\(/,"",$3); print $3; exit}'; }
 ssid_of() { iw dev "$1" info 2>/dev/null | sed -n 's/^\s*ssid //p' | head -1; }
@@ -55,21 +74,7 @@ start() {
   ip addr flush dev "$AP"; ip addr add "$GW/24" dev "$AP"
   ip link set "$AP" up || { stop >/dev/null; echo "could not bring $AP up"; return 1; }
 
-  umask 077
-  cat > "$RUN/wpa.conf" <<EOF
-ctrl_interface=$RUN/wpa
-ap_scan=2
-network={
-  ssid="$SSID"
-  mode=2
-  frequency=$freq
-  key_mgmt=WPA-PSK
-  proto=RSN
-  pairwise=CCMP
-  group=CCMP
-  psk="$PSK"
-}
-EOF
+  write_wpa_conf "$freq"
   wpa_supplicant -B -D nl80211 -i "$AP" -c "$RUN/wpa.conf" -P "$RUN/wpa.pid" -f "$RUN/wpa.log" \
     || { stop >/dev/null; echo "wpa_supplicant failed"; return 1; }
 
@@ -136,8 +141,45 @@ json() {
     "$(chan_of ${UP:-none})" "$(clients)" "$GW"
 }
 
+# set-psk <password>: change the hotspot password. Validated, kept in $CONF, applied
+# immediately (the AP is rekeyed and clients must re-enter the password) when it is on.
+setpsk() {
+  local np="${1:-}"
+  local why=""
+  if [ -z "$np" ]; then why="is empty"
+  elif [ ${#np} -lt 8 ] || [ ${#np} -gt 63 ]; then why="must be 8 to 63 characters"
+  elif printf '%s' "$np" | LC_ALL=C grep -q '[^ -~]'; then why="may contain only printable ASCII"
+  fi
+  [ -n "$why" ] || case "$np" in *'"'*) why='may not contain a double quote (")';; esac
+  [ -n "$why" ] || case "$np" in *'\'*) why='may not contain a backslash (\)';; esac
+  [ -n "$why" ] || case "$np" in ' '*|*' ') why="may not start or end with a space";; esac
+  if [ -n "$why" ]; then
+    echo "invalid password: $why"
+    return 65
+  fi
+  ensure_conf
+  local ssid="$SSID"
+  umask 077
+  printf 'SSID=%q\nPSK=%q\n' "$ssid" "$np" > "$CONF"   # %q: safe to source back
+  chmod 600 "$CONF"
+  . "$CONF"
+  if is_on; then
+    local freq; freq=$(freq_of "$AP"); [ -n "$freq" ] || freq=2437
+    write_wpa_conf "$freq"
+    [ -f "$RUN/wpa.pid" ] && kill "$(cat $RUN/wpa.pid)" 2>/dev/null
+    for i in 1 2 3 4 5; do pgrep -F "$RUN/wpa.pid" >/dev/null 2>&1 || break; sleep 1; done
+    wpa_supplicant -B -D nl80211 -i "$AP" -c "$RUN/wpa.conf" -P "$RUN/wpa.pid" -f "$RUN/wpa.log" \
+      || { echo "Password saved, but the AP could not be rekeyed"; return 1; }
+    for i in 1 2 3 4 5; do is_on && break; sleep 1; done
+    echo "Password set; hotspot '$SSID' rekeyed (clients must reconnect)"
+  else
+    echo "Password set"
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || { echo "must run as root"; exit 77; }
 case "${1:-status}" in
   on) start ;; off) stop ;; status) status ;; json) json ;;
-  *) echo "usage: $0 on|off|status|json"; exit 64 ;;
+  set-psk) shift; setpsk "$@" ;;
+  *) echo "usage: $0 on|off|status|json|set-psk <password>"; exit 64 ;;
 esac

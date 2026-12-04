@@ -2,7 +2,7 @@
 
 A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that turns a Steam Deck into a Wi-Fi hotspot **while it stays connected to Wi-Fi**, using the same radio. Phones, tablets or a laptop can then share the Deck's hotel/home/tethered connection and reach services running on the Deck (Jellyfin, Samba, ...).
 
-Toggle it from the Quick Access menu (**...**). The panel shows the network name, the password (hidden until tapped), the channel, the upstream network and the number of connected clients.
+Toggle it from the Quick Access menu (**...**). The panel shows a **QR code** (scan it with a phone camera to join), the network name, the password (hidden until tapped), a field to **change the password** (applies immediately; connected devices have to re-enter it), the channel, the upstream network and the number of connected clients.
 
 ## Why not NetworkManager's hotspot?
 
@@ -46,7 +46,7 @@ SSID=<hostname>
 PSK=<random 16 characters>
 ```
 
-Edit it with `sudo` to change the name or password; the change applies the next time the hotspot is turned on.
+The password can also be changed from the plugin panel, or with `set-psk` (below). When the hotspot is on, the change is applied immediately: the AP is rekeyed and connected devices must enter the new password.
 
 The plugin also writes `/etc/NetworkManager/conf.d/90-deck-hotspot.conf` so NetworkManager ignores `ap0`.
 
@@ -55,8 +55,10 @@ The plugin also writes `/etc/NetworkManager/conf.d/90-deck-hotspot.conf` so Netw
 The backend is a plain script and works without Decky:
 
 ```
-sudo ~/homebrew/plugins/decky-hotspot/bin/deck-hotspot on|off|status|json
+sudo ~/homebrew/plugins/decky-hotspot/bin/deck-hotspot on|off|status|json|set-psk <password>
 ```
+
+`set-psk` accepts 8-63 printable ASCII characters, without double quotes, backslashes or leading/trailing spaces (the same rules as the panel field).
 
 ## Build
 

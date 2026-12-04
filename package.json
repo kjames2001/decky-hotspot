@@ -1,6 +1,6 @@
 {
   "name": "decky-hotspot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Decky plugin: Wi-Fi hotspot from the Deck's own radio",
   "type": "module",
   "scripts": {
@@ -38,7 +38,8 @@
   "dependencies": {
     "@decky/api": "^1.1.3",
     "react-icons": "^5.3.0",
-    "tslib": "^2.7.0"
+    "tslib": "^2.7.0",
+    "qrcode.react": "^4.2.0"
   },
   "pnpm": {
     "peerDependencyRules": {
